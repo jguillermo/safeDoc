@@ -1,5 +1,5 @@
 import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { ImageStateService } from '../../services/image-state.service';
+import { FileLoaderService } from '../../services/file-loader.service';
 
 @Component({
   selector: 'app-upload',
@@ -8,13 +8,13 @@ import { ImageStateService } from '../../services/image-state.service';
 })
 export class Upload {
   private readonly fileInputRef = viewChild.required<ElementRef<HTMLInputElement>>('fileInput');
+  private readonly fileLoader   = inject(FileLoaderService);
 
-  private readonly imageState = inject(ImageStateService);
   readonly isDragOver = signal(false);
 
   onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
-    if (input.files?.[0]) this.loadFile(input.files[0]);
+    if (input.files?.[0]) this.fileLoader.load(input.files[0]);
     input.value = '';
   }
 
@@ -31,23 +31,12 @@ export class Upload {
     event.preventDefault();
     this.isDragOver.set(false);
     const file = event.dataTransfer?.files[0];
-    if (file) this.loadFile(file);
+    if (file) this.fileLoader.load(file);
   }
 
   onDropZoneClick(event: MouseEvent): void {
     if (!(event.target as Element).closest('label')) {
       this.fileInputRef().nativeElement.click();
     }
-  }
-
-  private loadFile(file: File): void {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (readerEvent) => {
-      const img = new Image();
-      img.onload = () => this.imageState.loadImage(img);
-      img.src = readerEvent.target!.result as string;
-    };
-    reader.readAsDataURL(file);
   }
 }

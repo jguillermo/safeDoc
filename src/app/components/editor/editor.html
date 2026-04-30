@@ -11,9 +11,9 @@
         [class.input-error]="inputError()"
         placeholder="Ej: Solo válido para revisión de crédito — Juan García — 30/04/2026"
         maxlength="120"
-        [disabled]="!imageState.origImg()"
+        [disabled]="!origImg()"
         [value]="watermarkText()"
-        (input)="watermarkText.set(wmInput.value); clearInputError()"
+        (input)="onWatermarkInput(wmInput.value)"
         (keydown.enter)="download()"
       >
     </div>
@@ -24,7 +24,7 @@
     <div class="toolbar-group">
       <span class="toolbar-label">Redact</span>
       <button class="btn btn-tool" [class.active]="tool() === 'redact'"
-        [disabled]="!imageState.origImg()"
+        [disabled]="!origImg()"
         (click)="setActiveTool('redact')"
         title="Draw a black line — click to stamp, drag for straight stroke">
         <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
@@ -38,7 +38,7 @@
     <div class="toolbar-group">
       <span class="toolbar-label">Blur</span>
       <button class="btn btn-tool" [class.active]="tool() === 'blur'"
-        [disabled]="!imageState.origImg()"
+        [disabled]="!origImg()"
         (click)="setActiveTool('blur')"
         title="Blur a path — paint freely">
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none"
@@ -55,9 +55,9 @@
       <span class="toolbar-label">Brush size</span>
       <div class="slider-row">
         <input type="range" min="1" max="30" step="1"
-          [disabled]="!imageState.origImg()"
+          [disabled]="!origImg()"
           [value]="brushSizePercent()"
-          (input)="brushSizePercent.set(+$any($event.target).value)">
+          (input)="onBrushSizeInput($event)">
         <span class="toolbar-value">{{ brushSizePercent() }}%</span>
       </div>
     </div>
@@ -66,9 +66,9 @@
 
     <!-- Actions -->
     <div class="toolbar-group toolbar-group--actions">
-      <button class="btn btn-outline btn-sm" [disabled]="!imageState.origImg()" (click)="undo()" title="Undo last stroke">↩ Undo</button>
-      <button class="btn btn-dark" [disabled]="!imageState.origImg()" (click)="download()">⬇ Download</button>
-      @if (imageState.origImg()) {
+      <button class="btn btn-outline btn-sm" [disabled]="!origImg()" (click)="undo()" title="Undo last stroke">↩ Undo</button>
+      <button class="btn btn-dark" [disabled]="!origImg()" (click)="download()">⬇ Download</button>
+      @if (origImg()) {
         <button class="btn btn-outline btn-sm" (click)="newImage()">↑ New image</button>
       }
     </div>
@@ -81,7 +81,7 @@
     [class.mode-blur]="tool() === 'blur'"
     (mousedown)="onDragStart($event)">
 
-    @if (!imageState.origImg()) {
+    @if (!origImg()) {
       <div class="drop-zone" [class.over]="isDragOver()"
         (dragover)="onDragOver($event)"
         (dragleave)="onDragLeave()"

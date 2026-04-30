@@ -4,14 +4,15 @@ import {
   ElementRef,
   HostListener,
   afterNextRender,
+  afterRenderEffect,
   computed,
-  effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { Action, Point } from '../../models/action.model';
 import { CanvasRendererService } from '../../services/canvas-renderer.service';
+import { FileLoaderService } from '../../services/file-loader.service';
 import { ImageStateService } from '../../services/image-state.service';
 
 export type ActiveTool = 'redact' | 'blur' | null;
@@ -33,8 +34,11 @@ export class Editor {
   private readonly wmInputRef    = viewChild<ElementRef<HTMLInputElement>>('wmInput');
   private readonly fileInputRef  = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
-  protected readonly imageState = inject(ImageStateService);
-  private  readonly renderer    = inject(CanvasRendererService);
+  private readonly imageState = inject(ImageStateService);
+  private readonly renderer   = inject(CanvasRendererService);
+  private readonly fileLoader = inject(FileLoaderService);
+
+  protected readonly origImg = this.imageState.origImg;
 
   readonly watermarkText    = signal('');
   readonly tool             = signal<ActiveTool>(null);
@@ -70,14 +74,17 @@ export class Editor {
   constructor() {
     const destroyRef = inject(DestroyRef);
 
-    effect(() => {
-      const img      = this.imageState.origImg();
-      const actions  = this.imageState.actions();
-      const text     = this.watermarkText();
-      const canvasEl = this.canvasRef()?.nativeElement;
-      if (!img || !canvasEl) return;
-      if (!this.ctx) this.ctx = canvasEl.getContext('2d')!;
-      this.redrawCanvas(img, actions, text);
+    // afterRenderEffect guarantees canvas is in the DOM before we draw.
+    afterRenderEffect({
+      write: () => {
+        const img     = this.imageState.origImg();
+        const actions = this.imageState.actions();
+        const text    = this.watermarkText();
+        const canvasEl = this.canvasRef()?.nativeElement;
+        if (!img || !canvasEl) return;
+        if (!this.ctx) this.ctx = canvasEl.getContext('2d')!;
+        this.redrawCanvas(img, actions, text);
+      },
     });
 
     afterNextRender(() => {
@@ -101,9 +108,10 @@ export class Editor {
   }
 
   // ── File upload ───────────────────────────────────────────────────────────
+
   onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
-    if (input.files?.[0]) this.loadFile(input.files[0]);
+    if (input.files?.[0]) this.fileLoader.load(input.files[0]);
     input.value = '';
   }
 
@@ -120,7 +128,7 @@ export class Editor {
     event.preventDefault();
     this.isDragOver.set(false);
     const file = event.dataTransfer?.files[0];
-    if (file) this.loadFile(file);
+    if (file) this.fileLoader.load(file);
   }
 
   onDropZoneClick(event: MouseEvent): void {
@@ -129,21 +137,8 @@ export class Editor {
     }
   }
 
-  private loadFile(file: File): void {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (readerEvent) => {
-      const img = new Image();
-      img.onload = () => {
-        this.imageState.loadImage(img);
-        this.status.set('Type a watermark text and/or select a redact or blur tool.');
-      };
-      img.src = readerEvent.target!.result as string;
-    };
-    reader.readAsDataURL(file);
-  }
-
   // ── Clipboard paste ───────────────────────────────────────────────────────
+
   @HostListener('document:paste', ['$event'])
   onPaste(event: ClipboardEvent): void {
     if (this.imageState.origImg()) return;
@@ -152,12 +147,13 @@ export class Editor {
     for (const item of Array.from(items)) {
       if (item.type.startsWith('image/')) {
         const file = item.getAsFile();
-        if (file) { this.loadFile(file); break; }
+        if (file) { this.fileLoader.load(file); break; }
       }
     }
   }
 
   // ── Keyboard ─────────────────────────────────────────────────────────────
+
   @HostListener('document:keydown', ['$event'])
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && this.tool()) {
@@ -169,6 +165,7 @@ export class Editor {
   }
 
   // ── Tool selection ────────────────────────────────────────────────────────
+
   setActiveTool(newTool: NonNullable<ActiveTool>): void {
     const next: ActiveTool = this.tool() === newTool ? null : newTool;
     this.dragStart = null;
@@ -177,13 +174,23 @@ export class Editor {
     this.status.set(next ? TOOL_STATUS[next] : 'Tool deactivated.');
   }
 
+  // ── Watermark input ───────────────────────────────────────────────────────
+
+  onWatermarkInput(value: string): void {
+    this.watermarkText.set(value);
+    this.clearInputError();
+  }
+
+  // ── Brush size input ──────────────────────────────────────────────────────
+
+  onBrushSizeInput(event: Event): void {
+    this.brushSizePercent.set(+(event.target as HTMLInputElement).value);
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────────
+
   undo(): void {
-    if (!this.imageState.undo()) {
-      this.status.set('Nothing to undo.');
-    } else {
-      this.status.set('Action undone.');
-    }
+    this.status.set(this.imageState.undo() ? 'Action undone.' : 'Nothing to undo.');
   }
 
   download(): void {
@@ -203,15 +210,15 @@ export class Editor {
 
   newImage(): void {
     this.tool.set(null);
-    this.dragStart = null;
+    this.dragStart      = null;
     this.blurDragPoints = [];
     this.watermarkText.set('');
     this.inputError.set(false);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    this.ctx = null as any;
+    this.ctx        = null as any;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.overlayCtx = null as any;
-    this.cachedCtx = null;
+    this.cachedCtx  = null;
     this.imageState.reset();
     this.status.set('Drop an image to get started.');
   }
@@ -221,6 +228,7 @@ export class Editor {
   }
 
   // ── Mouse / touch interaction ─────────────────────────────────────────────
+
   onDragStart(event: MouseEvent): void {
     if (!this.tool() || !this.imageState.origImg()) return;
     event.preventDefault();
@@ -308,6 +316,7 @@ export class Editor {
   }
 
   // ── Overlay drawing ───────────────────────────────────────────────────────
+
   private drawOverlay(): void {
     if (!this.overlayCtx) return;
     const overlay = this.overlayRef()?.nativeElement;
@@ -380,6 +389,7 @@ export class Editor {
   }
 
   // ── Coordinate helpers ────────────────────────────────────────────────────
+
   private canvasPt(event: MouseEvent): Point | null {
     const canvas = this.canvasRef()?.nativeElement;
     if (!canvas) return null;
@@ -409,6 +419,7 @@ export class Editor {
   }
 
   // ── Canvas redraw ─────────────────────────────────────────────────────────
+
   private redrawCanvas(img: HTMLImageElement, actions: Action[], text: string): void {
     const canvas  = this.canvasRef()?.nativeElement;
     const overlay = this.overlayRef()?.nativeElement;

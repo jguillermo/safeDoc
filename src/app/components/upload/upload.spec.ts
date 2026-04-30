@@ -1,20 +1,23 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ImageStateService } from '../../services/image-state.service';
+import { FileLoaderService } from '../../services/file-loader.service';
 import { Upload } from './upload';
 
 describe('Upload', () => {
   let fixture: ComponentFixture<Upload>;
   let component: Upload;
-  let imageState: ImageStateService;
+  let fileLoader: FileLoaderService;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Upload],
+      providers: [
+        { provide: FileLoaderService, useValue: { load: vi.fn() } },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(Upload);
     component = fixture.componentInstance;
-    imageState = TestBed.inject(ImageStateService);
+    fileLoader = TestBed.inject(FileLoaderService);
     fixture.detectChanges();
   });
 
@@ -66,23 +69,23 @@ describe('Upload', () => {
       expect(component.isDragOver()).toBe(false);
     });
 
-    it('does not load a non-image file', () => {
-      const file = new File(['text'], 'note.txt', { type: 'text/plain' });
+    it('delegates to fileLoader.load when a file is dropped', () => {
+      const file = new File(['img'], 'photo.jpg', { type: 'image/jpeg' });
       const event = {
         preventDefault: vi.fn(),
         dataTransfer: { files: [file] },
       } as unknown as DragEvent;
-      const spy = vi.spyOn(imageState, 'loadImage');
       component.onDrop(event);
-      expect(spy).not.toHaveBeenCalled();
+      expect(fileLoader.load).toHaveBeenCalledWith(file);
     });
 
-    it('does not crash when dataTransfer has no files', () => {
+    it('does not call fileLoader.load when no file is dropped', () => {
       const event = {
         preventDefault: vi.fn(),
         dataTransfer: { files: [] },
       } as unknown as DragEvent;
-      expect(() => component.onDrop(event)).not.toThrow();
+      component.onDrop(event);
+      expect(fileLoader.load).not.toHaveBeenCalled();
     });
 
     it('does not crash when dataTransfer is null', () => {
@@ -100,17 +103,17 @@ describe('Upload', () => {
       expect(input.value).toBe('');
     });
 
-    it('does not load a non-image file', () => {
-      const file = new File(['pdf'], 'report.pdf', { type: 'application/pdf' });
+    it('delegates to fileLoader.load when a file is selected', () => {
+      const file = new File(['img'], 'photo.png', { type: 'image/png' });
       const input = { files: [file], value: '' } as unknown as HTMLInputElement;
-      const spy = vi.spyOn(imageState, 'loadImage');
       component.onFileSelected({ target: input } as unknown as Event);
-      expect(spy).not.toHaveBeenCalled();
+      expect(fileLoader.load).toHaveBeenCalledWith(file);
     });
 
-    it('does not crash when there are no files', () => {
+    it('does not call fileLoader.load when no file is selected', () => {
       const input = { files: [], value: '' } as unknown as HTMLInputElement;
-      expect(() => component.onFileSelected({ target: input } as unknown as Event)).not.toThrow();
+      component.onFileSelected({ target: input } as unknown as Event);
+      expect(fileLoader.load).not.toHaveBeenCalled();
     });
   });
 
@@ -148,16 +151,14 @@ describe('Upload', () => {
 
   describe('template', () => {
     it('renders the drop zone', () => {
-      const dropZone = fixture.nativeElement.querySelector('.drop-zone');
-      expect(dropZone).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.drop-zone')).toBeTruthy();
     });
 
     it('renders the privacy note', () => {
-      const note = fixture.nativeElement.querySelector('.privacy-note');
-      expect(note).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.privacy-note')).toBeTruthy();
     });
 
-    it('renders a file input for images', () => {
+    it('renders at least one file input', () => {
       const inputs = fixture.nativeElement.querySelectorAll('input[type="file"]');
       expect(inputs.length).toBeGreaterThan(0);
     });
@@ -165,8 +166,7 @@ describe('Upload', () => {
     it('applies the "over" class to the drop zone during drag', () => {
       component.onDragOver({ preventDefault: vi.fn() } as unknown as DragEvent);
       fixture.detectChanges();
-      const dropZone = fixture.nativeElement.querySelector('.drop-zone');
-      expect(dropZone.classList).toContain('over');
+      expect(fixture.nativeElement.querySelector('.drop-zone').classList).toContain('over');
     });
 
     it('removes the "over" class after drag leaves', () => {
@@ -174,8 +174,7 @@ describe('Upload', () => {
       fixture.detectChanges();
       component.onDragLeave();
       fixture.detectChanges();
-      const dropZone = fixture.nativeElement.querySelector('.drop-zone');
-      expect(dropZone.classList).not.toContain('over');
+      expect(fixture.nativeElement.querySelector('.drop-zone').classList).not.toContain('over');
     });
   });
 });

@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CanvasRendererService } from '../../services/canvas-renderer.service';
+import { FileLoaderService } from '../../services/file-loader.service';
 import { ImageStateService } from '../../services/image-state.service';
 import { Editor } from './editor';
 
@@ -42,6 +43,7 @@ describe('Editor', () => {
   let fixture: ComponentFixture<Editor>;
   let component: Editor;
   let imageState: ImageStateService;
+  let fileLoader: FileLoaderService;
   let getContextSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -64,12 +66,17 @@ describe('Editor', () => {
             capsulePath: vi.fn(),
           },
         },
+        {
+          provide: FileLoaderService,
+          useValue: { load: vi.fn() },
+        },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(Editor);
     component = fixture.componentInstance;
     imageState = TestBed.inject(ImageStateService);
+    fileLoader = TestBed.inject(FileLoaderService);
     fixture.detectChanges();
   });
 
@@ -311,15 +318,14 @@ describe('Editor', () => {
       expect(component.isDragOver()).toBe(false);
     });
 
-    it('does not load a non-image file', () => {
-      const file = new File(['text'], 'note.txt', { type: 'text/plain' });
+    it('delegates to fileLoader.load when a file is dropped', () => {
+      const file = new File(['img'], 'photo.jpg', { type: 'image/jpeg' });
       const event = {
         preventDefault: vi.fn(),
         dataTransfer: { files: [file] },
       } as unknown as DragEvent;
-      const spy = vi.spyOn(imageState, 'loadImage');
       component.onDrop(event);
-      expect(spy).not.toHaveBeenCalled();
+      expect(fileLoader.load).toHaveBeenCalledWith(file);
     });
   });
 
@@ -408,12 +414,11 @@ describe('Editor', () => {
       expect(input.value).toBe('');
     });
 
-    it('does not load a non-image file', () => {
-      const file = new File(['pdf'], 'report.pdf', { type: 'application/pdf' });
+    it('delegates to fileLoader.load when an image is selected', () => {
+      const file = new File(['img'], 'photo.png', { type: 'image/png' });
       const input = { files: [file], value: '' } as unknown as HTMLInputElement;
-      const spy = vi.spyOn(imageState, 'loadImage');
       component.onFileSelected({ target: input } as unknown as Event);
-      expect(spy).not.toHaveBeenCalled();
+      expect(fileLoader.load).toHaveBeenCalledWith(file);
     });
   });
 
