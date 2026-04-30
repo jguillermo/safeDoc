@@ -1,59 +1,55 @@
 # Saferlayer
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 21.2.7.
+A client-side document watermarking and redaction tool. All image processing runs in the browser — nothing is uploaded to any server.
 
-## Development server
+## Features
 
-To start a local development server, run:
+- **Watermark** — overlay a repeating diagonal text watermark with a seeded, randomised layout
+- **Redact** — draw black bars over sensitive content (click or drag)
+- **Blur** — paint freehand blur over any area
+- Undo support for all actions
+- Load images via drag-and-drop, file picker, clipboard paste (`Ctrl+V`), or camera (mobile)
+- Download the processed image as JPEG
 
-```bash
-ng serve
-```
-
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
-
-## Code scaffolding
-
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Getting started
 
 ```bash
-ng generate component component-name
+npm install
+npm start        # dev server at http://localhost:4200
+npm run build    # production build → dist/
+npm test         # unit tests via Vitest
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Architecture
 
-```bash
-ng generate --help
+Built with **Angular 21** using standalone components and signals.
+
+```
+src/app/
+├── components/
+│   ├── upload/        # initial drop-zone screen
+│   └── editor/        # main canvas editor
+├── core/
+│   ├── editor-tool.ts         # EditorTool interface
+│   └── tool-registry.service  # discovers registered tools via DI
+├── models/
+│   └── action.model.ts        # Action and Point types
+├── services/
+│   ├── image-state.service    # signal-based state (image + action list)
+│   ├── canvas-renderer.service # replay-based canvas rendering + watermark
+│   └── file-loader.service    # File → HTMLImageElement
+└── tools/
+    ├── redact.tool.ts
+    └── blur.tool.ts
 ```
 
-## Building
+**Rendering** is replay-based: `redrawAll()` redraws the original image and iterates the `actions[]` array, applying each action in order. A cached canvas snapshot accelerates drag previews.
 
-To build the project run:
+**Watermark algorithm** uses a seeded XOR-shift RNG (`xorshift32`) so the same `{text, seed}` pair always produces identical placement. The seed is randomised at apply-time and stored in the action.
 
-```bash
-ng build
-```
+## Adding a new tool
 
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
+1. Create a class that implements `EditorTool` (`src/app/core/editor-tool.ts`)
+2. Register it via the `EDITOR_TOOL` injection token in `app.config.ts`
 
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+The editor discovers and renders all registered tools automatically.
