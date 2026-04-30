@@ -72,10 +72,8 @@
         <div class="drop-zone__icon">🔒</div>
         <p class="drop-zone__hint">Drag & drop or paste an image (<kbd>Ctrl+V</kbd>), or use the buttons below</p>
         <div class="btn-row">
-          <label>
-            <input type="file" accept="image/*" capture="environment" hidden (change)="onFileSelected($event)">
-            <span class="btn btn-primary">Take a photo</span>
-          </label>
+          <input #cameraInput type="file" accept="image/*" capture="environment" hidden (change)="onFileSelected($event)">
+          <button type="button" class="btn btn-primary" (click)="onCameraClick($event)">Take a photo</button>
           <label>
             <input #fileInput type="file" accept="image/jpeg,image/png,image/webp" hidden (change)="onFileSelected($event)">
             <span class="btn btn-dark">Select an image</span>

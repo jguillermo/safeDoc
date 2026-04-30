@@ -30,6 +30,7 @@ export class Editor {
   private readonly overlayRef    = viewChild<ElementRef<HTMLCanvasElement>>('overlayCanvas');
   private readonly canvasWrapRef = viewChild.required<ElementRef<HTMLDivElement>>('canvasWrap');
   private readonly wmInputRef    = viewChild<ElementRef<HTMLInputElement>>('wmInput');
+  private readonly cameraInputRef = viewChild<ElementRef<HTMLInputElement>>('cameraInput');
   private readonly fileInputRef  = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
   private readonly imageState  = inject(ImageStateService);
@@ -132,6 +133,11 @@ export class Editor {
     this.isDragOver.set(false);
     const file = event.dataTransfer?.files[0];
     if (file) this.fileLoader.load(file);
+  }
+
+  onCameraClick(event: MouseEvent): void {
+    event.stopPropagation();
+    this.cameraInputRef()?.nativeElement.click();
   }
 
   onDropZoneClick(event: MouseEvent): void {

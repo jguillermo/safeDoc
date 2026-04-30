@@ -117,6 +117,26 @@ describe('Upload', () => {
     });
   });
 
+  // ── onCameraClick ─────────────────────────────────────────────────────────
+
+  describe('onCameraClick', () => {
+    it('triggers the camera input click', () => {
+      const cameraInput = fixture.nativeElement.querySelector(
+        'input[type="file"][accept="image/*"]',
+      ) as HTMLInputElement;
+      const spy = vi.spyOn(cameraInput, 'click');
+      component.onCameraClick(new MouseEvent('click'));
+      expect(spy).toHaveBeenCalled();
+    });
+
+    it('stops the event from propagating to the drop zone', () => {
+      const event = new MouseEvent('click');
+      const spy = vi.spyOn(event, 'stopPropagation');
+      component.onCameraClick(event);
+      expect(spy).toHaveBeenCalled();
+    });
+  });
+
   // ── Drop-zone click ────────────────────────────────────────────────────────
 
   describe('onDropZoneClick', () => {

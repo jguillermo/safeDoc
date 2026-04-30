@@ -7,8 +7,9 @@ import { FileLoaderService } from '../../services/file-loader.service';
   styleUrl: './upload.css',
 })
 export class Upload {
-  private readonly fileInputRef = viewChild.required<ElementRef<HTMLInputElement>>('fileInput');
-  private readonly fileLoader   = inject(FileLoaderService);
+  private readonly cameraInputRef = viewChild<ElementRef<HTMLInputElement>>('cameraInput');
+  private readonly fileInputRef   = viewChild.required<ElementRef<HTMLInputElement>>('fileInput');
+  private readonly fileLoader     = inject(FileLoaderService);
 
   readonly isDragOver = signal(false);
 
@@ -16,6 +17,11 @@ export class Upload {
     const input = event.target as HTMLInputElement;
     if (input.files?.[0]) this.fileLoader.load(input.files[0]);
     input.value = '';
+  }
+
+  onCameraClick(event: MouseEvent): void {
+    event.stopPropagation();
+    this.cameraInputRef()?.nativeElement.click();
   }
 
   onDragOver(event: DragEvent): void {
