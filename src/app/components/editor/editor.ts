@@ -27,10 +27,11 @@ const TOOL_STATUS: Record<string, string> = {
   styleUrl: './editor.css',
 })
 export class Editor {
-  private readonly canvasRef    = viewChild.required<ElementRef<HTMLCanvasElement>>('mainCanvas');
-  private readonly overlayRef   = viewChild.required<ElementRef<HTMLCanvasElement>>('overlayCanvas');
+  private readonly canvasRef     = viewChild<ElementRef<HTMLCanvasElement>>('mainCanvas');
+  private readonly overlayRef    = viewChild<ElementRef<HTMLCanvasElement>>('overlayCanvas');
   private readonly canvasWrapRef = viewChild.required<ElementRef<HTMLDivElement>>('canvasWrap');
-  private readonly wmInputRef   = viewChild<ElementRef<HTMLInputElement>>('wmInput');
+  private readonly wmInputRef    = viewChild<ElementRef<HTMLInputElement>>('wmInput');
+  private readonly fileInputRef  = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
   protected readonly imageState = inject(ImageStateService);
   private  readonly renderer    = inject(CanvasRendererService);
@@ -38,8 +39,9 @@ export class Editor {
   readonly watermarkText    = signal('');
   readonly tool             = signal<ActiveTool>(null);
   readonly brushSizePercent = signal(7);
-  readonly status           = signal('Type a watermark text and/or select a redact or blur tool.');
+  readonly status           = signal('Drop an image to get started.');
   readonly inputError       = signal(false);
+  readonly isDragOver       = signal(false);
 
   readonly brushSizePx = computed(() => {
     const img = this.imageState.origImg();
@@ -58,7 +60,6 @@ export class Editor {
 
   private readonly watermarkSeed = (Math.random() * 0x7fffffff) | 0;
 
-  // ── Event handler refs (stored for removal) ──────────────────────────────
   private readonly boundMouseMove  = (e: MouseEvent) => this.onMouseMoveDoc(e);
   private readonly boundMouseUp    = () => this.onDragEnd();
   private readonly boundTouchMove  = (e: TouchEvent) => { e.preventDefault(); this.onTouchMoveDoc(e); };
@@ -70,12 +71,12 @@ export class Editor {
     const destroyRef = inject(DestroyRef);
 
     effect(() => {
-      const img     = this.imageState.origImg();
-      const actions = this.imageState.actions();
-      const text    = this.watermarkText();
-      if (!img) return;
-      const canvas = this.canvasRef().nativeElement;
-      if (!this.ctx) this.ctx = canvas.getContext('2d')!;
+      const img      = this.imageState.origImg();
+      const actions  = this.imageState.actions();
+      const text     = this.watermarkText();
+      const canvasEl = this.canvasRef()?.nativeElement;
+      if (!img || !canvasEl) return;
+      if (!this.ctx) this.ctx = canvasEl.getContext('2d')!;
       this.redrawCanvas(img, actions, text);
     });
 
@@ -97,6 +98,63 @@ export class Editor {
         document.removeEventListener('touchend',   this.boundTouchEnd);
       });
     });
+  }
+
+  // ── File upload ───────────────────────────────────────────────────────────
+  onFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    if (input.files?.[0]) this.loadFile(input.files[0]);
+    input.value = '';
+  }
+
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver.set(true);
+  }
+
+  onDragLeave(): void {
+    this.isDragOver.set(false);
+  }
+
+  onDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.isDragOver.set(false);
+    const file = event.dataTransfer?.files[0];
+    if (file) this.loadFile(file);
+  }
+
+  onDropZoneClick(event: MouseEvent): void {
+    if (!(event.target as Element).closest('label')) {
+      this.fileInputRef()?.nativeElement.click();
+    }
+  }
+
+  private loadFile(file: File): void {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (readerEvent) => {
+      const img = new Image();
+      img.onload = () => {
+        this.imageState.loadImage(img);
+        this.status.set('Type a watermark text and/or select a redact or blur tool.');
+      };
+      img.src = readerEvent.target!.result as string;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // ── Clipboard paste ───────────────────────────────────────────────────────
+  @HostListener('document:paste', ['$event'])
+  onPaste(event: ClipboardEvent): void {
+    if (this.imageState.origImg()) return;
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) { this.loadFile(file); break; }
+      }
+    }
   }
 
   // ── Keyboard ─────────────────────────────────────────────────────────────
@@ -134,26 +192,40 @@ export class Editor {
       this.wmInputRef()?.nativeElement.focus();
       return;
     }
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return;
     const link = document.createElement('a');
     link.download = 'saferlayer-protected.jpg';
-    link.href = this.canvasRef().nativeElement.toDataURL('image/jpeg', 0.93);
+    link.href = canvas.toDataURL('image/jpeg', 0.93);
     link.click();
     this.status.set('Image downloaded.');
+  }
+
+  newImage(): void {
+    this.tool.set(null);
+    this.dragStart = null;
+    this.blurDragPoints = [];
+    this.watermarkText.set('');
+    this.inputError.set(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.ctx = null as any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.overlayCtx = null as any;
+    this.cachedCtx = null;
+    this.imageState.reset();
+    this.status.set('Drop an image to get started.');
   }
 
   clearInputError(): void {
     if (this.inputError()) this.inputError.set(false);
   }
 
-  newImage(): void {
-    this.imageState.reset();
-  }
-
   // ── Mouse / touch interaction ─────────────────────────────────────────────
   onDragStart(event: MouseEvent): void {
-    if (!this.tool()) return;
+    if (!this.tool() || !this.imageState.origImg()) return;
     event.preventDefault();
     const pt = this.canvasPt(event);
+    if (!pt) return;
     this.dragStart = pt;
     this.hoverPt   = pt;
     if (this.tool() === 'blur') this.blurDragPoints = [pt];
@@ -161,9 +233,10 @@ export class Editor {
   }
 
   private onTouchStart(event: TouchEvent): void {
-    if (!this.tool()) return;
+    if (!this.tool() || !this.imageState.origImg()) return;
     event.preventDefault();
     const pt = this.canvasPtTouch(event);
+    if (!pt) return;
     this.dragStart = pt;
     this.hoverPt   = pt;
     if (this.tool() === 'blur') this.blurDragPoints = [pt];
@@ -171,7 +244,9 @@ export class Editor {
   }
 
   private onMouseMoveDoc(event: MouseEvent): void {
-    const canvas = this.canvasRef().nativeElement;
+    if (!this.imageState.origImg()) return;
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return;
     const rect   = canvas.getBoundingClientRect();
     const inside = event.clientX >= rect.left && event.clientX <= rect.right
                 && event.clientY >= rect.top  && event.clientY <= rect.bottom;
@@ -190,6 +265,7 @@ export class Editor {
   private onTouchMoveDoc(event: TouchEvent): void {
     if (!this.dragStart) return;
     const pt = this.canvasPtTouch(event);
+    if (!pt) return;
     this.hoverPt = pt;
     if (this.tool() === 'blur') this.appendBlurPoint(pt);
     this.drawOverlay();
@@ -200,7 +276,6 @@ export class Editor {
     if (!last) { this.blurDragPoints.push(pt); return; }
     const dx = pt.x - last.x;
     const dy = pt.y - last.y;
-    // Only add point when moved at least 1/4 of brush radius to avoid redundant blur ops
     if (Math.sqrt(dx * dx + dy * dy) >= this.brushSizePx() / 4) {
       this.blurDragPoints.push(pt);
     }
@@ -235,7 +310,8 @@ export class Editor {
   // ── Overlay drawing ───────────────────────────────────────────────────────
   private drawOverlay(): void {
     if (!this.overlayCtx) return;
-    const overlay = this.overlayRef().nativeElement;
+    const overlay = this.overlayRef()?.nativeElement;
+    if (!overlay) return;
     this.overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
 
     const tool    = this.tool();
@@ -249,7 +325,6 @@ export class Editor {
 
     if (this.dragStart) {
       if (tool === 'redact') {
-        // Straight-line preview from drag start to cursor
         const a = this.dragStart;
         this.overlayCtx.strokeStyle = '#000';
         this.overlayCtx.lineWidth   = size;
@@ -260,7 +335,6 @@ export class Editor {
         this.overlayCtx.lineTo(hoverPt.x, hoverPt.y);
         this.overlayCtx.stroke();
       } else {
-        // Free-form blur: draw accumulated circles along the painted path
         const r = size / 2;
         this.overlayCtx.fillStyle = 'rgba(100,149,237,0.18)';
         for (const pt of this.blurDragPoints) {
@@ -268,7 +342,6 @@ export class Editor {
           this.overlayCtx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
           this.overlayCtx.fill();
         }
-        // Cursor ring at current position
         this.overlayCtx.strokeStyle = 'rgba(65,105,225,0.85)';
         this.overlayCtx.lineWidth   = 1.5 * scale;
         this.overlayCtx.beginPath();
@@ -276,20 +349,16 @@ export class Editor {
         this.overlayCtx.stroke();
       }
     } else {
-      // ── Hover cursor: show brush footprint ────────────────────────────────
       if (tool === 'redact') {
-        // Square ghost centered on cursor (matches what gets stamped on click)
         const half = size / 2;
         this.overlayCtx.fillStyle = 'rgba(0,0,0,0.42)';
         this.overlayCtx.fillRect(hoverPt.x - half, hoverPt.y - half, size, size);
-        // White dashed border for visibility on dark images
         this.overlayCtx.strokeStyle = 'rgba(255,255,255,0.75)';
         this.overlayCtx.lineWidth   = 1.5 * scale;
         this.overlayCtx.setLineDash([3 * scale, 2 * scale]);
         this.overlayCtx.strokeRect(hoverPt.x - half, hoverPt.y - half, size, size);
         this.overlayCtx.setLineDash([]);
       } else {
-        // Circle preview
         this.overlayCtx.strokeStyle = 'rgba(65,105,225,0.85)';
         this.overlayCtx.lineWidth   = 1.5 * scale;
         this.overlayCtx.setLineDash([4 * scale, 3 * scale]);
@@ -305,24 +374,27 @@ export class Editor {
 
   private clearOverlay(): void {
     if (!this.overlayCtx) return;
-    const overlay = this.overlayRef().nativeElement;
+    const overlay = this.overlayRef()?.nativeElement;
+    if (!overlay) return;
     this.overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
   }
 
   // ── Coordinate helpers ────────────────────────────────────────────────────
-  private canvasPt(event: MouseEvent): Point {
-    const canvas = this.canvasRef().nativeElement;
-    const rect   = canvas.getBoundingClientRect();
+  private canvasPt(event: MouseEvent): Point | null {
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
     return {
       x: (event.clientX - rect.left) * (canvas.width / rect.width),
       y: (event.clientY - rect.top)  * (canvas.height / rect.height),
     };
   }
 
-  private canvasPtTouch(event: TouchEvent): Point {
-    const canvas = this.canvasRef().nativeElement;
-    const rect   = canvas.getBoundingClientRect();
-    const touch  = event.touches[0];
+  private canvasPtTouch(event: TouchEvent): Point | null {
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return null;
+    const rect  = canvas.getBoundingClientRect();
+    const touch = event.touches[0];
     return {
       x: (touch.clientX - rect.left) * (canvas.width / rect.width),
       y: (touch.clientY - rect.top)  * (canvas.height / rect.height),
@@ -330,19 +402,20 @@ export class Editor {
   }
 
   private canvasScale(): number {
-    const canvas = this.canvasRef().nativeElement;
-    const rect   = canvas.getBoundingClientRect();
+    const canvas = this.canvasRef()?.nativeElement;
+    if (!canvas) return 1;
+    const rect = canvas.getBoundingClientRect();
     return rect.width > 0 ? canvas.width / rect.width : 1;
   }
 
   // ── Canvas redraw ─────────────────────────────────────────────────────────
   private redrawCanvas(img: HTMLImageElement, actions: Action[], text: string): void {
-    const canvas  = this.canvasRef().nativeElement;
-    const overlay = this.overlayRef().nativeElement;
+    const canvas  = this.canvasRef()?.nativeElement;
+    const overlay = this.overlayRef()?.nativeElement;
+    if (!canvas || !overlay) return;
 
     this.renderer.redrawAll(canvas, this.ctx, img, actions);
 
-    // Keep overlay canvas dimensions in sync
     if (overlay.width !== canvas.width || overlay.height !== canvas.height) {
       overlay.width  = canvas.width;
       overlay.height = canvas.height;
@@ -351,7 +424,6 @@ export class Editor {
       this.overlayCtx = overlay.getContext('2d')!;
     }
 
-    // Snapshot main canvas (without watermark) for drag preview base
     if (!this.cachedCtx) {
       this.cachedCtx = document.createElement('canvas').getContext('2d')!;
     }

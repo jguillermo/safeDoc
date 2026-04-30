@@ -5,18 +5,15 @@ import { Action } from '../models/action.model';
 export class ImageStateService {
   readonly origImg = signal<HTMLImageElement | null>(null);
   readonly actions = signal<Action[]>([]);
-  readonly view = signal<'upload' | 'editor'>('upload');
 
   loadImage(img: HTMLImageElement): void {
     this.origImg.set(img);
     this.actions.set([]);
-    this.view.set('editor');
   }
 
   reset(): void {
     this.origImg.set(null);
     this.actions.set([]);
-    this.view.set('upload');
   }
 
   addAction(action: Action): void {

@@ -11,6 +11,7 @@
         [class.input-error]="inputError()"
         placeholder="Ej: Solo válido para revisión de crédito — Juan García — 30/04/2026"
         maxlength="120"
+        [disabled]="!imageState.origImg()"
         [value]="watermarkText()"
         (input)="watermarkText.set(wmInput.value); clearInputError()"
         (keydown.enter)="download()"
@@ -23,6 +24,7 @@
     <div class="toolbar-group">
       <span class="toolbar-label">Redact</span>
       <button class="btn btn-tool" [class.active]="tool() === 'redact'"
+        [disabled]="!imageState.origImg()"
         (click)="setActiveTool('redact')"
         title="Draw a black line — click to stamp, drag for straight stroke">
         <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
@@ -36,8 +38,9 @@
     <div class="toolbar-group">
       <span class="toolbar-label">Blur</span>
       <button class="btn btn-tool" [class.active]="tool() === 'blur'"
+        [disabled]="!imageState.origImg()"
         (click)="setActiveTool('blur')"
-        title="Blur a path — click to stamp, drag for straight blur stroke">
+        title="Blur a path — paint freely">
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none"
           stroke="currentColor" stroke-width="1.6" aria-hidden="true">
           <circle cx="6.5" cy="6.5" r="5" stroke-dasharray="2.5 2"/>
@@ -52,6 +55,7 @@
       <span class="toolbar-label">Brush size</span>
       <div class="slider-row">
         <input type="range" min="1" max="30" step="1"
+          [disabled]="!imageState.origImg()"
           [value]="brushSizePercent()"
           (input)="brushSizePercent.set(+$any($event.target).value)">
         <span class="toolbar-value">{{ brushSizePercent() }}%</span>
@@ -62,22 +66,52 @@
 
     <!-- Actions -->
     <div class="toolbar-group toolbar-group--actions">
-      <button class="btn btn-outline btn-sm" (click)="undo()" title="Undo last stroke">↩ Undo</button>
-      <button class="btn btn-dark" (click)="download()">⬇ Download</button>
-      <button class="btn btn-outline btn-sm" (click)="newImage()">↑ New image</button>
+      <button class="btn btn-outline btn-sm" [disabled]="!imageState.origImg()" (click)="undo()" title="Undo last stroke">↩ Undo</button>
+      <button class="btn btn-dark" [disabled]="!imageState.origImg()" (click)="download()">⬇ Download</button>
+      @if (imageState.origImg()) {
+        <button class="btn btn-outline btn-sm" (click)="newImage()">↑ New image</button>
+      }
     </div>
 
   </div>
 
-  <!-- Canvas area: centered, no background -->
+  <!-- Canvas area: drop zone when no image, canvas when image loaded -->
   <div #canvasWrap class="canvas-wrap"
     [class.mode-redact]="tool() === 'redact'"
     [class.mode-blur]="tool() === 'blur'"
     (mousedown)="onDragStart($event)">
-    <div class="canvas-container">
-      <canvas #mainCanvas></canvas>
-      <canvas #overlayCanvas class="canvas-overlay"></canvas>
-    </div>
+
+    @if (!imageState.origImg()) {
+      <div class="drop-zone" [class.over]="isDragOver()"
+        (dragover)="onDragOver($event)"
+        (dragleave)="onDragLeave()"
+        (drop)="onDrop($event)"
+        (click)="onDropZoneClick($event)">
+        <div class="drop-zone__icon">🔒</div>
+        <p class="drop-zone__hint">Drag & drop or paste an image (<kbd>Ctrl+V</kbd>), or use the buttons below</p>
+        <div class="btn-row">
+          <label>
+            <input type="file" accept="image/*" capture="environment" hidden (change)="onFileSelected($event)">
+            <span class="btn btn-primary">Take a photo</span>
+          </label>
+          <label>
+            <input #fileInput type="file" accept="image/jpeg,image/png,image/webp" hidden (change)="onFileSelected($event)">
+            <span class="btn btn-dark">Select an image</span>
+          </label>
+        </div>
+        <p class="privacy-note-inline">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="flex-shrink:0">
+            <path d="M6 8v-2c0-3.313 2.686-6 6-6 3.312 0 6 2.687 6 6v2h-2v-2c0-2.206-1.795-4-4-4s-4 1.794-4 4v2h-2zm15 2v14h-18v-14h18zm-2 2h-14v10h14v-10z"/>
+          </svg>
+          Your files never leave your device
+        </p>
+      </div>
+    } @else {
+      <div class="canvas-container">
+        <canvas #mainCanvas></canvas>
+        <canvas #overlayCanvas class="canvas-overlay"></canvas>
+      </div>
+    }
   </div>
 
   <div class="statusbar">
