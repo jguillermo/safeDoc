@@ -1,13 +1,13 @@
 :root {
-  --brand: #E57B83;
-  --brand-dark: #c9575f;
-  --bg: #f0f0f0;
-  --surface: #ffffff;
-  --border: #e0e0e0;
-  --text: #1a1a1a;
-  --text-muted: #666;
+  --brand: #10B981;
+  --brand-dark: #059669;
+  --bg: #0F172A;
+  --surface: #1E293B;
+  --border: #334155;
+  --text: #E2E8F0;
+  --text-muted: #94A3B8;
   --radius: 12px;
-  --shadow: 0 1px 4px rgba(0,0,0,0.08);
+  --shadow: 0 1px 4px rgba(0,0,0,0.35);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -16,18 +16,24 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
-  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
 }
 
 .main {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem;
+  padding: 1rem 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .main { padding: 2.5rem 1.5rem; }
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
   padding: 0.55rem 1.1rem;
   border-radius: 8px;
@@ -36,6 +42,8 @@ body {
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1;
+  min-height: 44px;
+  touch-action: manipulation;
   transition: opacity 0.12s, transform 0.08s;
   white-space: nowrap;
   text-decoration: none;
@@ -45,8 +53,8 @@ body {
 .btn:active { transform: scale(0.97); }
 .btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
 .btn-primary { background: var(--brand); color: #fff; }
-.btn-dark { background: var(--text); color: #fff; }
+.btn-dark { background: #475569; color: #fff; }
 .btn-outline { border-color: var(--border); color: var(--text); }
-.btn-outline:hover { border-color: #aaa; }
-.btn-sm { padding: 0.4rem 0.75rem; font-size: 0.8125rem; }
-.btn.active { border-color: var(--brand); color: var(--brand); background: rgba(229,123,131,0.07); }
+.btn-outline:hover { border-color: #64748B; }
+.btn-sm { padding: 0.4rem 0.75rem; font-size: 0.8125rem; min-height: 38px; }
+.btn.active { border-color: var(--brand); color: var(--brand); background: rgba(16,185,129,0.1); }
