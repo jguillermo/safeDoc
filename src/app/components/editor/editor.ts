@@ -1,3 +1,4 @@
+import { NgClass } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -10,22 +11,19 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { EditorTool } from '../../core/editor-tool';
+import { ToolRegistry } from '../../core/tool-registry.service';
 import { Action, Point } from '../../models/action.model';
+import { TrustHtmlPipe } from '../../pipes/trust-html.pipe';
 import { CanvasRendererService } from '../../services/canvas-renderer.service';
 import { FileLoaderService } from '../../services/file-loader.service';
 import { ImageStateService } from '../../services/image-state.service';
-
-export type ActiveTool = 'redact' | 'blur' | null;
-
-const TOOL_STATUS: Record<string, string> = {
-  redact: 'Redact — click or drag to draw a black line. Press Esc to exit.',
-  blur:   'Blur — paint freely over any area. Press Esc to exit.',
-};
 
 @Component({
   selector: 'app-editor',
   templateUrl: './editor.html',
   styleUrl: './editor.css',
+  imports: [NgClass, TrustHtmlPipe],
 })
 export class Editor {
   private readonly canvasRef     = viewChild<ElementRef<HTMLCanvasElement>>('mainCanvas');
@@ -34,14 +32,16 @@ export class Editor {
   private readonly wmInputRef    = viewChild<ElementRef<HTMLInputElement>>('wmInput');
   private readonly fileInputRef  = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
-  private readonly imageState = inject(ImageStateService);
-  private readonly renderer   = inject(CanvasRendererService);
-  private readonly fileLoader = inject(FileLoaderService);
+  private readonly imageState  = inject(ImageStateService);
+  private readonly renderer    = inject(CanvasRendererService);
+  private readonly fileLoader  = inject(FileLoaderService);
+  private readonly registry    = inject(ToolRegistry);
 
   protected readonly origImg = this.imageState.origImg;
+  readonly tools: EditorTool[] = this.registry.all;
 
   readonly watermarkText    = signal('');
-  readonly tool             = signal<ActiveTool>(null);
+  readonly tool             = signal<EditorTool | null>(null);
   readonly brushSizePercent = signal(7);
   readonly status           = signal('Drop an image to get started.');
   readonly inputError       = signal(false);
@@ -54,13 +54,17 @@ export class Editor {
     return Math.max(4, Math.round(minDim * this.brushSizePercent() / 100));
   });
 
+  readonly canvasWrapModeClass = computed(() =>
+    this.tool() ? `mode-${this.tool()!.id}` : null
+  );
+
   private ctx!: CanvasRenderingContext2D;
   private overlayCtx!: CanvasRenderingContext2D;
   private cachedCtx: CanvasRenderingContext2D | null = null;
 
-  private dragStart:      Point | null = null;
-  private hoverPt:        Point | null = null;
-  private blurDragPoints: Point[]      = [];
+  private dragStart:  Point | null = null;
+  private hoverPt:    Point | null = null;
+  private dragPoints: Point[]      = [];
 
   private readonly watermarkSeed = (Math.random() * 0x7fffffff) | 0;
 
@@ -74,12 +78,11 @@ export class Editor {
   constructor() {
     const destroyRef = inject(DestroyRef);
 
-    // afterRenderEffect guarantees canvas is in the DOM before we draw.
     afterRenderEffect({
       write: () => {
-        const img     = this.imageState.origImg();
-        const actions = this.imageState.actions();
-        const text    = this.watermarkText();
+        const img      = this.imageState.origImg();
+        const actions  = this.imageState.actions();
+        const text     = this.watermarkText();
         const canvasEl = this.canvasRef()?.nativeElement;
         if (!img || !canvasEl) return;
         if (!this.ctx) this.ctx = canvasEl.getContext('2d')!;
@@ -157,7 +160,8 @@ export class Editor {
   @HostListener('document:keydown', ['$event'])
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && this.tool()) {
-      this.dragStart = null;
+      this.dragStart  = null;
+      this.dragPoints = [];
       this.clearOverlay();
       this.tool.set(null);
       this.status.set('Tool deactivated.');
@@ -166,12 +170,13 @@ export class Editor {
 
   // ── Tool selection ────────────────────────────────────────────────────────
 
-  setActiveTool(newTool: NonNullable<ActiveTool>): void {
-    const next: ActiveTool = this.tool() === newTool ? null : newTool;
-    this.dragStart = null;
+  setActiveTool(newTool: EditorTool): void {
+    const next = this.tool()?.id === newTool.id ? null : newTool;
+    this.dragStart  = null;
+    this.dragPoints = [];
     this.clearOverlay();
     this.tool.set(next);
-    this.status.set(next ? TOOL_STATUS[next] : 'Tool deactivated.');
+    this.status.set(next ? next.statusHint : 'Tool deactivated.');
   }
 
   // ── Watermark input ───────────────────────────────────────────────────────
@@ -210,8 +215,8 @@ export class Editor {
 
   newImage(): void {
     this.tool.set(null);
-    this.dragStart      = null;
-    this.blurDragPoints = [];
+    this.dragStart  = null;
+    this.dragPoints = [];
     this.watermarkText.set('');
     this.inputError.set(false);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -230,28 +235,31 @@ export class Editor {
   // ── Mouse / touch interaction ─────────────────────────────────────────────
 
   onDragStart(event: MouseEvent): void {
-    if (!this.tool() || !this.imageState.origImg()) return;
+    const activeTool = this.tool();
+    if (!activeTool || !this.imageState.origImg()) return;
     event.preventDefault();
     const pt = this.canvasPt(event);
     if (!pt) return;
-    this.dragStart = pt;
-    this.hoverPt   = pt;
-    if (this.tool() === 'blur') this.blurDragPoints = [pt];
+    this.dragStart  = pt;
+    this.hoverPt    = pt;
+    this.dragPoints = activeTool.updateDrag([], pt, this.brushSizePx());
     this.drawOverlay();
   }
 
   private onTouchStart(event: TouchEvent): void {
-    if (!this.tool() || !this.imageState.origImg()) return;
+    const activeTool = this.tool();
+    if (!activeTool || !this.imageState.origImg()) return;
     event.preventDefault();
     const pt = this.canvasPtTouch(event);
     if (!pt) return;
-    this.dragStart = pt;
-    this.hoverPt   = pt;
-    if (this.tool() === 'blur') this.blurDragPoints = [pt];
+    this.dragStart  = pt;
+    this.hoverPt    = pt;
+    this.dragPoints = activeTool.updateDrag([], pt, this.brushSizePx());
     this.drawOverlay();
   }
 
   private onMouseMoveDoc(event: MouseEvent): void {
+    const activeTool = this.tool();
     if (!this.imageState.origImg()) return;
     const canvas = this.canvasRef()?.nativeElement;
     if (!canvas) return;
@@ -261,49 +269,37 @@ export class Editor {
 
     if (inside || this.dragStart) {
       this.hoverPt = this.canvasPt(event);
-      if (this.tool() === 'blur' && this.dragStart && this.hoverPt) {
-        this.appendBlurPoint(this.hoverPt);
+      if (activeTool && this.dragStart && this.hoverPt) {
+        this.dragPoints = activeTool.updateDrag(this.dragPoints, this.hoverPt, this.brushSizePx());
       }
     } else {
       this.hoverPt = null;
     }
-    if (this.tool()) this.drawOverlay();
+    if (activeTool) this.drawOverlay();
   }
 
   private onTouchMoveDoc(event: TouchEvent): void {
-    if (!this.dragStart) return;
+    const activeTool = this.tool();
+    if (!this.dragStart || !activeTool) return;
     const pt = this.canvasPtTouch(event);
     if (!pt) return;
-    this.hoverPt = pt;
-    if (this.tool() === 'blur') this.appendBlurPoint(pt);
+    this.hoverPt    = pt;
+    this.dragPoints = activeTool.updateDrag(this.dragPoints, pt, this.brushSizePx());
     this.drawOverlay();
-  }
-
-  private appendBlurPoint(pt: Point): void {
-    const last = this.blurDragPoints[this.blurDragPoints.length - 1];
-    if (!last) { this.blurDragPoints.push(pt); return; }
-    const dx = pt.x - last.x;
-    const dy = pt.y - last.y;
-    if (Math.sqrt(dx * dx + dy * dy) >= this.brushSizePx() / 4) {
-      this.blurDragPoints.push(pt);
-    }
   }
 
   private onDragEnd(): void {
     if (!this.dragStart) return;
-    const start = this.dragStart;
-    const end   = this.hoverPt ?? start;
-    const tool  = this.tool();
-    this.dragStart = null;
+    const activeTool = this.tool();
+    const start      = this.dragStart;
+    const end        = this.hoverPt ?? start;
+    this.dragStart   = null;
 
-    if (tool === 'redact') {
-      this.imageState.addAction({ type: 'redact', points: [start, end], size: this.brushSizePx() });
-      this.status.set('Redacted. Draw more or download.');
-    } else if (tool === 'blur') {
-      const pts = this.blurDragPoints.length > 0 ? [...this.blurDragPoints] : [start];
-      this.blurDragPoints = [];
-      this.imageState.addAction({ type: 'blur', points: pts, size: this.brushSizePx() });
-      this.status.set('Blur applied. Paint over again to increase blur.');
+    if (activeTool) {
+      const action = activeTool.buildAction(start, this.dragPoints, end, this.brushSizePx());
+      this.imageState.addAction(action);
+      this.dragPoints = [];
+      this.status.set(activeTool.statusDoneHint);
     }
     this.clearOverlay();
   }
@@ -323,61 +319,19 @@ export class Editor {
     if (!overlay) return;
     this.overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
 
-    const tool    = this.tool();
-    const hoverPt = this.hoverPt;
-    if (!tool || !hoverPt) return;
+    const activeTool = this.tool();
+    const hoverPt    = this.hoverPt;
+    if (!activeTool || !hoverPt) return;
 
     const size  = this.brushSizePx();
     const scale = this.canvasScale();
 
     this.overlayCtx.save();
-
     if (this.dragStart) {
-      if (tool === 'redact') {
-        const a = this.dragStart;
-        this.overlayCtx.strokeStyle = '#000';
-        this.overlayCtx.lineWidth   = size;
-        this.overlayCtx.lineCap     = 'square';
-        this.overlayCtx.lineJoin    = 'miter';
-        this.overlayCtx.beginPath();
-        this.overlayCtx.moveTo(a.x, a.y);
-        this.overlayCtx.lineTo(hoverPt.x, hoverPt.y);
-        this.overlayCtx.stroke();
-      } else {
-        const r = size / 2;
-        this.overlayCtx.fillStyle = 'rgba(100,149,237,0.18)';
-        for (const pt of this.blurDragPoints) {
-          this.overlayCtx.beginPath();
-          this.overlayCtx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-          this.overlayCtx.fill();
-        }
-        this.overlayCtx.strokeStyle = 'rgba(65,105,225,0.85)';
-        this.overlayCtx.lineWidth   = 1.5 * scale;
-        this.overlayCtx.beginPath();
-        this.overlayCtx.arc(hoverPt.x, hoverPt.y, r, 0, Math.PI * 2);
-        this.overlayCtx.stroke();
-      }
+      activeTool.drawDragPreview(this.overlayCtx, this.dragStart, this.dragPoints, hoverPt, size, scale);
     } else {
-      if (tool === 'redact') {
-        const half = size / 2;
-        this.overlayCtx.fillStyle = 'rgba(0,0,0,0.42)';
-        this.overlayCtx.fillRect(hoverPt.x - half, hoverPt.y - half, size, size);
-        this.overlayCtx.strokeStyle = 'rgba(255,255,255,0.75)';
-        this.overlayCtx.lineWidth   = 1.5 * scale;
-        this.overlayCtx.setLineDash([3 * scale, 2 * scale]);
-        this.overlayCtx.strokeRect(hoverPt.x - half, hoverPt.y - half, size, size);
-        this.overlayCtx.setLineDash([]);
-      } else {
-        this.overlayCtx.strokeStyle = 'rgba(65,105,225,0.85)';
-        this.overlayCtx.lineWidth   = 1.5 * scale;
-        this.overlayCtx.setLineDash([4 * scale, 3 * scale]);
-        this.overlayCtx.beginPath();
-        this.overlayCtx.arc(hoverPt.x, hoverPt.y, size / 2, 0, Math.PI * 2);
-        this.overlayCtx.stroke();
-        this.overlayCtx.setLineDash([]);
-      }
+      activeTool.drawCursor(this.overlayCtx, hoverPt, size, scale);
     }
-
     this.overlayCtx.restore();
   }
 
@@ -420,7 +374,7 @@ export class Editor {
 
   // ── Canvas redraw ─────────────────────────────────────────────────────────
 
-  private redrawCanvas(img: HTMLImageElement, actions: Action[], text: string): void {
+  private redrawCanvas(img: HTMLImageElement, actions: readonly Action[], text: string): void {
     const canvas  = this.canvasRef()?.nativeElement;
     const overlay = this.overlayRef()?.nativeElement;
     if (!canvas || !overlay) return;

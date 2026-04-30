@@ -1,8 +1,10 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { ToolRegistry } from '../core/tool-registry.service';
 import { Action, Point } from '../models/action.model';
 
 @Injectable({ providedIn: 'root' })
 export class CanvasRendererService {
+  private readonly toolRegistry = inject(ToolRegistry);
 
   private xorshift32(seed: number): () => number {
     let state = ((seed ^ 0xdeadbeef) >>> 0) || 1;
@@ -62,7 +64,6 @@ export class CanvasRendererService {
     ctx.globalAlpha = 1;
   }
 
-  // Builds a capsule (pill) path: rectangle with semicircles at each endpoint.
   capsulePath(ctx: CanvasRenderingContext2D, a: Point, b: Point, r: number): void {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
@@ -78,53 +79,14 @@ export class CanvasRendererService {
   }
 
   applyAction(ctx: CanvasRenderingContext2D, action: Action): void {
-    if (action.type === 'redact') {
-      ctx.save();
-      ctx.fillStyle = '#000';
-      ctx.strokeStyle = '#000';
-      ctx.lineCap = 'square';
-      ctx.lineJoin = 'miter';
-      ctx.lineWidth = action.size;
-      if (action.points.length === 1) {
-        const { x, y } = action.points[0];
-        const h = action.size / 2;
-        ctx.fillRect(x - h, y - h, action.size, action.size);
-      } else {
-        ctx.beginPath();
-        ctx.moveTo(action.points[0].x, action.points[0].y);
-        for (let i = 1; i < action.points.length; i++) {
-          ctx.lineTo(action.points[i].x, action.points[i].y);
-        }
-        ctx.stroke();
-      }
-      ctx.restore();
-
-    } else if (action.type === 'blur') {
-      const intensity = Math.max(6, action.size * 0.25);
-      // Snapshot once — all points read from the same source (no intra-stroke compounding)
-      const snap = document.createElement('canvas');
-      snap.width = ctx.canvas.width;
-      snap.height = ctx.canvas.height;
-      snap.getContext('2d')!.drawImage(ctx.canvas, 0, 0);
-      const r = action.size / 2;
-      for (const pt of action.points) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.filter = `blur(${intensity}px)`;
-        ctx.drawImage(snap, 0, 0);
-        ctx.filter = 'none';
-        ctx.restore();
-      }
-    }
+    this.toolRegistry.get(action.type)?.applyToCanvas(ctx, action);
   }
 
   redrawAll(
     canvas: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D,
     origImg: HTMLImageElement,
-    actions: Action[]
+    actions: readonly Action[]
   ): void {
     canvas.width = origImg.naturalWidth;
     canvas.height = origImg.naturalHeight;

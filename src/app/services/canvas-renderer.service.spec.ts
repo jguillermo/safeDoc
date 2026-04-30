@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
+import { EDITOR_TOOL } from '../core/editor-tool';
+import { ToolRegistry } from '../core/tool-registry.service';
 import { Action } from '../models/action.model';
+import { BlurTool } from '../tools/blur.tool';
+import { RedactTool } from '../tools/redact.tool';
 import { CanvasRendererService } from './canvas-renderer.service';
 
 function makeMockCtx(width = 200, height = 200): CanvasRenderingContext2D {
@@ -43,7 +47,13 @@ describe('CanvasRendererService', () => {
   let service: CanvasRendererService;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
+    TestBed.configureTestingModule({
+      providers: [
+        ToolRegistry,
+        { provide: EDITOR_TOOL, useClass: RedactTool, multi: true },
+        { provide: EDITOR_TOOL, useClass: BlurTool,   multi: true },
+      ],
+    });
     service = TestBed.inject(CanvasRendererService);
   });
 
@@ -86,7 +96,6 @@ describe('CanvasRendererService', () => {
     });
 
     it('produces different translate offsets for different seeds', () => {
-      // Position is encoded in ctx.translate — fillText always receives (text, 0, 0)
       const ctx1 = makeMockCtx();
       const ctx2 = makeMockCtx();
       service.renderWatermark(ctx1, 'A', 1);
@@ -240,13 +249,25 @@ describe('CanvasRendererService', () => {
 
     it('applies a circular clip path around each point', () => {
       const ctx = makeMockCtx(100, 100);
-      const r = 20 / 2; // size / 2
+      const r = 20 / 2;
       service.applyAction(ctx, {
         type: 'blur',
         points: [{ x: 30, y: 30 }],
         size: 20,
       });
       expect(ctx.arc).toHaveBeenCalledWith(30, 30, r, 0, Math.PI * 2);
+    });
+  });
+
+  // ── applyAction — unknown type ─────────────────────────────────────────────
+
+  describe('applyAction — unknown type', () => {
+    it('does nothing for an unregistered action type', () => {
+      const ctx = makeMockCtx();
+      expect(() =>
+        service.applyAction(ctx, { type: 'unknown', points: [], size: 0 } as Action)
+      ).not.toThrow();
+      expect(ctx.save).not.toHaveBeenCalled();
     });
   });
 

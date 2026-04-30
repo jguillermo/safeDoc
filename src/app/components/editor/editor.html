@@ -20,35 +20,19 @@
 
     <div class="toolbar-sep"></div>
 
-    <!-- Redact tool -->
-    <div class="toolbar-group">
-      <span class="toolbar-label">Redact</span>
-      <button class="btn btn-tool" [class.active]="tool() === 'redact'"
-        [disabled]="!origImg()"
-        (click)="setActiveTool('redact')"
-        title="Draw a black line — click to stamp, drag for straight stroke">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
-          <rect x="1" y="4" width="11" height="5" rx="1"/>
-        </svg>
-        Black
-      </button>
-    </div>
-
-    <!-- Blur tool -->
-    <div class="toolbar-group">
-      <span class="toolbar-label">Blur</span>
-      <button class="btn btn-tool" [class.active]="tool() === 'blur'"
-        [disabled]="!origImg()"
-        (click)="setActiveTool('blur')"
-        title="Blur a path — paint freely">
-        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"
-          stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <circle cx="6.5" cy="6.5" r="5" stroke-dasharray="2.5 2"/>
-          <circle cx="6.5" cy="6.5" r="2" fill="currentColor" stroke="none"/>
-        </svg>
-        Blur
-      </button>
-    </div>
+    <!-- Tool buttons — generated from the plugin registry -->
+    @for (t of tools; track t.id) {
+      <div class="toolbar-group">
+        <span class="toolbar-label">{{ t.label }}</span>
+        <button class="btn btn-tool" [class.active]="tool()?.id === t.id"
+          [disabled]="!origImg()"
+          (click)="setActiveTool(t)"
+          [title]="t.statusHint">
+          <span [innerHTML]="t.iconSvg | trustHtml"></span>
+          {{ t.label }}
+        </button>
+      </div>
+    }
 
     <!-- Brush size slider -->
     <div class="toolbar-group">
@@ -76,9 +60,7 @@
   </div>
 
   <!-- Canvas area: drop zone when no image, canvas when image loaded -->
-  <div #canvasWrap class="canvas-wrap"
-    [class.mode-redact]="tool() === 'redact'"
-    [class.mode-blur]="tool() === 'blur'"
+  <div #canvasWrap class="canvas-wrap" [ngClass]="canvasWrapModeClass()"
     (mousedown)="onDragStart($event)">
 
     @if (!origImg()) {

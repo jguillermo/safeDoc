@@ -1,8 +1,37 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { EditorTool } from '../../core/editor-tool';
+import { ToolRegistry } from '../../core/tool-registry.service';
+import { Point } from '../../models/action.model';
 import { CanvasRendererService } from '../../services/canvas-renderer.service';
 import { FileLoaderService } from '../../services/file-loader.service';
 import { ImageStateService } from '../../services/image-state.service';
 import { Editor } from './editor';
+
+function makeMockTool(id: string, statusHint?: string, statusDoneHint?: string): EditorTool {
+  return {
+    id,
+    label: id.charAt(0).toUpperCase() + id.slice(1),
+    iconSvg: `<svg></svg>`,
+    statusHint: statusHint ?? `${id.charAt(0).toUpperCase() + id.slice(1)} tool hint`,
+    statusDoneHint: statusDoneHint ?? `${id} done`,
+    updateDrag: vi.fn((_acc: Point[], _pt: Point) => _acc),
+    buildAction: vi.fn((start: Point, _acc: Point[], end: Point, size: number) => ({ type: id, points: [start, end], size })),
+    drawCursor: vi.fn(),
+    drawDragPreview: vi.fn(),
+    applyToCanvas: vi.fn(),
+  };
+}
+
+const mockRedactTool = makeMockTool(
+  'redact',
+  'Redact — click or drag to draw a black line. Press Esc to exit.',
+  'Redacted. Draw more or download.',
+);
+const mockBlurTool = makeMockTool(
+  'blur',
+  'Blur — paint freely over any area. Press Esc to exit.',
+  'Blur applied.',
+);
 
 function makeMockCanvasCtx(canvas: HTMLCanvasElement) {
   return {
@@ -70,6 +99,13 @@ describe('Editor', () => {
           provide: FileLoaderService,
           useValue: { load: vi.fn() },
         },
+        {
+          provide: ToolRegistry,
+          useValue: {
+            all: [mockRedactTool, mockBlurTool],
+            get: (id: string) => id === 'redact' ? mockRedactTool : mockBlurTool,
+          },
+        },
       ],
     }).compileComponents();
 
@@ -115,47 +151,53 @@ describe('Editor', () => {
     it('default brush size is 40 px when no image is loaded', () => {
       expect(component.brushSizePx()).toBe(40);
     });
+
+    it('exposes all registered tools', () => {
+      expect(component.tools).toHaveLength(2);
+      expect(component.tools[0].id).toBe('redact');
+      expect(component.tools[1].id).toBe('blur');
+    });
   });
 
   // ── setActiveTool ──────────────────────────────────────────────────────────
 
   describe('setActiveTool', () => {
     it('activates the redact tool', () => {
-      component.setActiveTool('redact');
-      expect(component.tool()).toBe('redact');
+      component.setActiveTool(mockRedactTool);
+      expect(component.tool()?.id).toBe('redact');
     });
 
     it('activates the blur tool', () => {
-      component.setActiveTool('blur');
-      expect(component.tool()).toBe('blur');
+      component.setActiveTool(mockBlurTool);
+      expect(component.tool()?.id).toBe('blur');
     });
 
     it('deactivates when called again with the same tool', () => {
-      component.setActiveTool('redact');
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
+      component.setActiveTool(mockRedactTool);
       expect(component.tool()).toBeNull();
     });
 
     it('shows "Tool deactivated." when toggled off', () => {
-      component.setActiveTool('redact');
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
+      component.setActiveTool(mockRedactTool);
       expect(component.status()).toBe('Tool deactivated.');
     });
 
     it('status contains "Redact" when redact is active', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       expect(component.status()).toContain('Redact');
     });
 
     it('status contains "Blur" when blur is active', () => {
-      component.setActiveTool('blur');
+      component.setActiveTool(mockBlurTool);
       expect(component.status()).toContain('Blur');
     });
 
     it('switches directly from one tool to another', () => {
-      component.setActiveTool('redact');
-      component.setActiveTool('blur');
-      expect(component.tool()).toBe('blur');
+      component.setActiveTool(mockRedactTool);
+      component.setActiveTool(mockBlurTool);
+      expect(component.tool()?.id).toBe('blur');
     });
   });
 
@@ -210,7 +252,7 @@ describe('Editor', () => {
 
   describe('clearInputError', () => {
     it('clears inputError after it was set', () => {
-      component.download(); // sets inputError
+      component.download();
       component.clearInputError();
       expect(component.inputError()).toBe(false);
     });
@@ -225,7 +267,7 @@ describe('Editor', () => {
 
   describe('newImage', () => {
     it('deactivates any active tool', () => {
-      component.setActiveTool('blur');
+      component.setActiveTool(mockBlurTool);
       component.newImage();
       expect(component.tool()).toBeNull();
     });
@@ -237,7 +279,7 @@ describe('Editor', () => {
     });
 
     it('clears inputError', () => {
-      component.download(); // sets inputError
+      component.download();
       component.newImage();
       expect(component.inputError()).toBe(false);
     });
@@ -249,7 +291,7 @@ describe('Editor', () => {
     });
 
     it('resets status to the drop-image message', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       component.newImage();
       expect(component.status()).toBe('Drop an image to get started.');
     });
@@ -259,13 +301,13 @@ describe('Editor', () => {
 
   describe('onKeyDown', () => {
     it('deactivates the active tool on Escape', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       component.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
       expect(component.tool()).toBeNull();
     });
 
     it('sets status to "Tool deactivated." on Escape', () => {
-      component.setActiveTool('blur');
+      component.setActiveTool(mockBlurTool);
       component.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
       expect(component.status()).toBe('Tool deactivated.');
     });
@@ -276,9 +318,9 @@ describe('Editor', () => {
     });
 
     it('does not change the active tool for other keys', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       component.onKeyDown(new KeyboardEvent('keydown', { key: 'Enter' }));
-      expect(component.tool()).toBe('redact');
+      expect(component.tool()?.id).toBe('redact');
     });
   });
 
@@ -354,16 +396,12 @@ describe('Editor', () => {
     });
 
     it('calculates size relative to the smaller image dimension', () => {
-      // naturalWidth=1000, naturalHeight=800, brushSizePercent default=7
-      // minDim=800 → max(4, round(800 * 7/100)) = max(4, 56) = 56
       const img = { naturalWidth: 1000, naturalHeight: 800 } as HTMLImageElement;
       imageState.loadImage(img);
       expect(component.brushSizePx()).toBe(56);
     });
 
     it('uses the width when it is the smaller dimension', () => {
-      // naturalWidth=300, naturalHeight=900, brushSizePercent default=7
-      // minDim=300 → max(4, round(300 * 7/100)) = max(4, 21) = 21
       const img = { naturalWidth: 300, naturalHeight: 900 } as HTMLImageElement;
       imageState.loadImage(img);
       expect(component.brushSizePx()).toBe(21);
@@ -373,7 +411,6 @@ describe('Editor', () => {
       const img = { naturalWidth: 500, naturalHeight: 500 } as HTMLImageElement;
       imageState.loadImage(img);
       component.brushSizePercent.set(20);
-      // max(4, round(500 * 20/100)) = max(4, 100) = 100
       expect(component.brushSizePx()).toBe(100);
     });
 
@@ -381,7 +418,6 @@ describe('Editor', () => {
       const img = { naturalWidth: 10, naturalHeight: 10 } as HTMLImageElement;
       imageState.loadImage(img);
       component.brushSizePercent.set(1);
-      // max(4, round(10 * 1/100)) = max(4, 0) = 4
       expect(component.brushSizePx()).toBe(4);
     });
   });
@@ -397,7 +433,7 @@ describe('Editor', () => {
     });
 
     it('does not call preventDefault when no image is loaded and tool is active', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       const event = new MouseEvent('mousedown');
       const spy = vi.spyOn(event, 'preventDefault');
       component.onDragStart(event);
@@ -442,21 +478,21 @@ describe('Editor', () => {
     });
 
     it('applies mode-redact class to canvas-wrap when redact is active', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       fixture.detectChanges();
       const wrap = fixture.nativeElement.querySelector('.canvas-wrap');
       expect(wrap.classList).toContain('mode-redact');
     });
 
     it('applies mode-blur class to canvas-wrap when blur is active', () => {
-      component.setActiveTool('blur');
+      component.setActiveTool(mockBlurTool);
       fixture.detectChanges();
       const wrap = fixture.nativeElement.querySelector('.canvas-wrap');
       expect(wrap.classList).toContain('mode-blur');
     });
 
     it('adds input-error class to watermark input when inputError is true', () => {
-      component.download(); // triggers inputError
+      component.download();
       fixture.detectChanges();
       const input = fixture.nativeElement.querySelector('.toolbar-input');
       expect(input.classList).toContain('input-error');
@@ -468,13 +504,18 @@ describe('Editor', () => {
     });
 
     it('shows the status dot when a tool is active', () => {
-      component.setActiveTool('redact');
+      component.setActiveTool(mockRedactTool);
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('.status-dot')).toBeTruthy();
     });
 
     it('hides the status dot when no tool is active', () => {
       expect(fixture.nativeElement.querySelector('.status-dot')).toBeNull();
+    });
+
+    it('renders a button for each registered tool', () => {
+      const buttons = fixture.nativeElement.querySelectorAll('.btn-tool');
+      expect(buttons.length).toBe(2);
     });
   });
 });
