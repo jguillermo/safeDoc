@@ -1,0 +1,28 @@
+<section class="editor-section">
+  <div class="toolbar">
+    <div class="toolbar-field">
+      <input
+        #wmInput
+        type="text"
+        placeholder="Only valid for: credit check by ACME Real Estate"
+        maxlength="120"
+        [value]="watermarkText()"
+        (input)="watermarkText.set(wmInput.value)"
+      >
+    </div>
+    <button class="btn btn-primary" (click)="applyWatermark()">Apply watermark</button>
+    <div class="toolbar-sep"></div>
+    <button class="btn btn-outline" [class.active]="tool() === 'redact'" (click)="toggleRedact()">⬛ Redact area</button>
+    <button class="btn btn-outline btn-sm" (click)="undo()" title="Undo last action">↩ Undo</button>
+    <div class="toolbar-sep"></div>
+    <button class="btn btn-dark" (click)="download()">⬇ Download</button>
+    <button class="btn btn-outline btn-sm" (click)="newImage()">New image</button>
+  </div>
+
+  <div #canvasWrap class="canvas-wrap" [class.mode-redact]="tool() === 'redact'"
+       (mousedown)="onDragStart($event)">
+    <canvas #mainCanvas></canvas>
+  </div>
+
+  <div class="statusbar">{{ status() }}</div>
+</section>
