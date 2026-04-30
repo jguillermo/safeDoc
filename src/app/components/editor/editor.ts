@@ -13,10 +13,10 @@ import { CanvasRendererService } from '../../services/canvas-renderer.service';
 import { ImageStateService } from '../../services/image-state.service';
 
 interface DragState {
-  sx: number;
-  sy: number;
-  cx: number;
-  cy: number;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
 }
 
 @Component({
@@ -39,14 +39,14 @@ export class Editor {
   private cachedCtx: CanvasRenderingContext2D | null = null;
   private drag: DragState | null = null;
 
-  private readonly boundMouseMove = (e: MouseEvent) => this.onDragMove(e);
+  private readonly boundMouseMove = (mouseEvent: MouseEvent) => this.onDragMove(mouseEvent);
   private readonly boundMouseUp = () => this.onDragEnd();
-  private readonly boundTouchMove = (e: TouchEvent) => {
-    e.preventDefault();
-    this.onDragMoveTouch(e);
+  private readonly boundTouchMove = (touchEvent: TouchEvent) => {
+    touchEvent.preventDefault();
+    this.onDragMoveTouch(touchEvent);
   };
   private readonly boundTouchEnd = () => this.onDragEnd();
-  private readonly boundTouchStart = (e: TouchEvent) => this.onTouchStart(e);
+  private readonly boundTouchStart = (touchEvent: TouchEvent) => this.onTouchStart(touchEvent);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -61,15 +61,15 @@ export class Editor {
     });
 
     afterNextRender(() => {
-      const wrap = this.canvasWrapRef().nativeElement;
-      wrap.addEventListener('touchstart', this.boundTouchStart, { passive: false });
+      const canvasWrap = this.canvasWrapRef().nativeElement;
+      canvasWrap.addEventListener('touchstart', this.boundTouchStart, { passive: false });
       document.addEventListener('mousemove', this.boundMouseMove);
       document.addEventListener('mouseup', this.boundMouseUp);
       document.addEventListener('touchmove', this.boundTouchMove, { passive: false });
       document.addEventListener('touchend', this.boundTouchEnd);
 
       destroyRef.onDestroy(() => {
-        wrap.removeEventListener('touchstart', this.boundTouchStart);
+        canvasWrap.removeEventListener('touchstart', this.boundTouchStart);
         document.removeEventListener('mousemove', this.boundMouseMove);
         document.removeEventListener('mouseup', this.boundMouseUp);
         document.removeEventListener('touchmove', this.boundTouchMove);
@@ -104,10 +104,10 @@ export class Editor {
 
   download(): void {
     const canvas = this.canvasRef().nativeElement;
-    const a = document.createElement('a');
-    a.download = 'saferlayer-protected.jpg';
-    a.href = canvas.toDataURL('image/jpeg', 0.93);
-    a.click();
+    const downloadLink = document.createElement('a');
+    downloadLink.download = 'saferlayer-protected.jpg';
+    downloadLink.href = canvas.toDataURL('image/jpeg', 0.93);
+    downloadLink.click();
     this.status.set('Image downloaded.');
   }
 
@@ -118,30 +118,30 @@ export class Editor {
   onDragStart(event: MouseEvent): void {
     if (this.tool() !== 'redact') return;
     event.preventDefault();
-    const p = this.canvasPt(event);
-    this.drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y };
+    const point = this.canvasPt(event);
+    this.drag = { startX: point.x, startY: point.y, currentX: point.x, currentY: point.y };
   }
 
   private onTouchStart(event: TouchEvent): void {
     if (this.tool() !== 'redact') return;
     event.preventDefault();
-    const p = this.canvasPtTouch(event);
-    this.drag = { sx: p.x, sy: p.y, cx: p.x, cy: p.y };
+    const point = this.canvasPtTouch(event);
+    this.drag = { startX: point.x, startY: point.y, currentX: point.x, currentY: point.y };
   }
 
   private onDragMove(event: MouseEvent): void {
     if (!this.drag) return;
-    const p = this.canvasPt(event);
-    this.drag.cx = p.x;
-    this.drag.cy = p.y;
+    const point = this.canvasPt(event);
+    this.drag.currentX = point.x;
+    this.drag.currentY = point.y;
     this.drawDragPreview();
   }
 
   private onDragMoveTouch(event: TouchEvent): void {
     if (!this.drag) return;
-    const p = this.canvasPtTouch(event);
-    this.drag.cx = p.x;
-    this.drag.cy = p.y;
+    const point = this.canvasPtTouch(event);
+    this.drag.currentX = point.x;
+    this.drag.currentY = point.y;
     this.drawDragPreview();
   }
 
@@ -150,32 +150,32 @@ export class Editor {
     this.ctx.drawImage(this.cachedCtx.canvas, 0, 0);
     this.ctx.fillStyle = '#000';
     this.ctx.fillRect(
-      Math.min(this.drag.sx, this.drag.cx),
-      Math.min(this.drag.sy, this.drag.cy),
-      Math.abs(this.drag.cx - this.drag.sx),
-      Math.abs(this.drag.cy - this.drag.sy)
+      Math.min(this.drag.startX, this.drag.currentX),
+      Math.min(this.drag.startY, this.drag.currentY),
+      Math.abs(this.drag.currentX - this.drag.startX),
+      Math.abs(this.drag.currentY - this.drag.startY)
     );
   }
 
   private onDragEnd(): void {
     if (!this.drag) return;
-    const x = Math.min(this.drag.sx, this.drag.cx);
-    const y = Math.min(this.drag.sy, this.drag.cy);
-    const w = Math.abs(this.drag.cx - this.drag.sx);
-    const h = Math.abs(this.drag.cy - this.drag.sy);
+    const left = Math.min(this.drag.startX, this.drag.currentX);
+    const top = Math.min(this.drag.startY, this.drag.currentY);
+    const width = Math.abs(this.drag.currentX - this.drag.startX);
+    const height = Math.abs(this.drag.currentY - this.drag.startY);
     this.drag = null;
-    if (w < 4 || h < 4) {
+    if (width < 4 || height < 4) {
       if (this.cachedCtx) this.ctx.drawImage(this.cachedCtx.canvas, 0, 0);
       return;
     }
-    this.imageState.addAction({ type: 'redact', x, y, w, h });
+    this.imageState.addAction({ type: 'redact', left, top, width, height });
     this.status.set('Area redacted. Draw another or download.');
   }
 
-  private setTool(t: 'redact' | null): void {
-    this.tool.set(t);
+  private setTool(newTool: 'redact' | null): void {
+    this.tool.set(newTool);
     this.status.set(
-      t === 'redact'
+      newTool === 'redact'
         ? 'Redact mode: click and drag to black out an area. Click "Redact area" again to exit.'
         : 'Enter watermark text and click "Apply watermark".'
     );
@@ -183,20 +183,20 @@ export class Editor {
 
   private canvasPt(event: MouseEvent): { x: number; y: number } {
     const canvas = this.canvasRef().nativeElement;
-    const r = canvas.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
     return {
-      x: (event.clientX - r.left) * (canvas.width / r.width),
-      y: (event.clientY - r.top) * (canvas.height / r.height),
+      x: (event.clientX - canvasRect.left) * (canvas.width / canvasRect.width),
+      y: (event.clientY - canvasRect.top) * (canvas.height / canvasRect.height),
     };
   }
 
   private canvasPtTouch(event: TouchEvent): { x: number; y: number } {
     const canvas = this.canvasRef().nativeElement;
-    const r = canvas.getBoundingClientRect();
+    const canvasRect = canvas.getBoundingClientRect();
     const touch = event.touches[0];
     return {
-      x: (touch.clientX - r.left) * (canvas.width / r.width),
-      y: (touch.clientY - r.top) * (canvas.height / r.height),
+      x: (touch.clientX - canvasRect.left) * (canvas.width / canvasRect.width),
+      y: (touch.clientY - canvasRect.top) * (canvas.height / canvasRect.height),
     };
   }
 

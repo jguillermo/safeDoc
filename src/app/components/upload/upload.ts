@@ -43,10 +43,10 @@ export class Upload {
   private loadFile(file: File): void {
     if (!file.type.startsWith('image/')) return;
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = (readerEvent) => {
       const img = new Image();
       img.onload = () => this.imageState.loadImage(img);
-      img.src = e.target!.result as string;
+      img.src = readerEvent.target!.result as string;
     };
     reader.readAsDataURL(file);
   }

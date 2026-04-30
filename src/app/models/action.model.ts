@@ -6,10 +6,10 @@ export interface WatermarkAction {
 
 export interface RedactAction {
   type: 'redact';
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 export type Action = WatermarkAction | RedactAction;
