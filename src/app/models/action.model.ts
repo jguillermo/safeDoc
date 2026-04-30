@@ -1,15 +1,18 @@
-export interface WatermarkAction {
-  type: 'watermark';
-  text: string;
-  seed: number;
+export interface Point {
+  x: number;
+  y: number;
 }
 
 export interface RedactAction {
   type: 'redact';
-  left: number;
-  top: number;
-  width: number;
-  height: number;
+  points: Point[];   // [start, end] for a straight stroke
+  size: number;
 }
 
-export type Action = WatermarkAction | RedactAction;
+export interface BlurAction {
+  type: 'blur';
+  points: Point[];   // [start, end] for a straight stroke
+  size: number;      // intensity derived from size in renderer
+}
+
+export type Action = RedactAction | BlurAction;

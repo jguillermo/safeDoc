@@ -1,28 +1,89 @@
 <section class="editor-section">
   <div class="toolbar">
-    <div class="toolbar-field">
+
+    <!-- Watermark text -->
+    <div class="toolbar-group toolbar-group--grow">
+      <span class="toolbar-label">Watermark text</span>
       <input
         #wmInput
         type="text"
-        placeholder="Only valid for: credit check by ACME Real Estate"
+        class="toolbar-input"
+        [class.input-error]="inputError()"
+        placeholder="Ej: Solo válido para revisión de crédito — Juan García — 30/04/2026"
         maxlength="120"
         [value]="watermarkText()"
-        (input)="watermarkText.set(wmInput.value)"
+        (input)="watermarkText.set(wmInput.value); clearInputError()"
+        (keydown.enter)="download()"
       >
     </div>
-    <button class="btn btn-primary" (click)="applyWatermark()">Apply watermark</button>
+
     <div class="toolbar-sep"></div>
-    <button class="btn btn-outline" [class.active]="tool() === 'redact'" (click)="toggleRedact()">⬛ Redact area</button>
-    <button class="btn btn-outline btn-sm" (click)="undo()" title="Undo last action">↩ Undo</button>
+
+    <!-- Redact tool -->
+    <div class="toolbar-group">
+      <span class="toolbar-label">Redact</span>
+      <button class="btn btn-tool" [class.active]="tool() === 'redact'"
+        (click)="setActiveTool('redact')"
+        title="Draw a black line — click to stamp, drag for straight stroke">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="currentColor" aria-hidden="true">
+          <rect x="1" y="4" width="11" height="5" rx="1"/>
+        </svg>
+        Black
+      </button>
+    </div>
+
+    <!-- Blur tool -->
+    <div class="toolbar-group">
+      <span class="toolbar-label">Blur</span>
+      <button class="btn btn-tool" [class.active]="tool() === 'blur'"
+        (click)="setActiveTool('blur')"
+        title="Blur a path — click to stamp, drag for straight blur stroke">
+        <svg width="13" height="13" viewBox="0 0 13 13" fill="none"
+          stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="6.5" cy="6.5" r="5" stroke-dasharray="2.5 2"/>
+          <circle cx="6.5" cy="6.5" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+        Blur
+      </button>
+    </div>
+
+    <!-- Brush size slider -->
+    <div class="toolbar-group">
+      <span class="toolbar-label">Brush size</span>
+      <div class="slider-row">
+        <input type="range" min="1" max="30" step="1"
+          [value]="brushSizePercent()"
+          (input)="brushSizePercent.set(+$any($event.target).value)">
+        <span class="toolbar-value">{{ brushSizePercent() }}%</span>
+      </div>
+    </div>
+
     <div class="toolbar-sep"></div>
-    <button class="btn btn-dark" (click)="download()">⬇ Download</button>
-    <button class="btn btn-outline btn-sm" (click)="newImage()">New image</button>
+
+    <!-- Actions -->
+    <div class="toolbar-group toolbar-group--actions">
+      <button class="btn btn-outline btn-sm" (click)="undo()" title="Undo last stroke">↩ Undo</button>
+      <button class="btn btn-dark" (click)="download()">⬇ Download</button>
+      <button class="btn btn-outline btn-sm" (click)="newImage()">↑ New image</button>
+    </div>
+
   </div>
 
-  <div #canvasWrap class="canvas-wrap" [class.mode-redact]="tool() === 'redact'"
-       (mousedown)="onDragStart($event)">
-    <canvas #mainCanvas></canvas>
+  <!-- Canvas area: centered, no background -->
+  <div #canvasWrap class="canvas-wrap"
+    [class.mode-redact]="tool() === 'redact'"
+    [class.mode-blur]="tool() === 'blur'"
+    (mousedown)="onDragStart($event)">
+    <div class="canvas-container">
+      <canvas #mainCanvas></canvas>
+      <canvas #overlayCanvas class="canvas-overlay"></canvas>
+    </div>
   </div>
 
-  <div class="statusbar">{{ status() }}</div>
+  <div class="statusbar">
+    @if (tool()) {
+      <span class="status-dot"></span>
+    }
+    {{ status() }}
+  </div>
 </section>
